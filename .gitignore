@@ -1,0 +1,12 @@
+data/
+*.parquet
+*.csv.gz
+*.zip
+autofit-report-*.html
+autofit-live-*.html
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+results/
+PLAN.md
