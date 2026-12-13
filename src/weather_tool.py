@@ -16,8 +16,6 @@ from src import session
 _GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 _CLIMATE_URL = "https://climate-api.open-meteo.com/v1/climate"
 
-# ERA5-Land reanalysis, good global coverage at 0.1° resolution
-_CLIMATE_MODEL = "ERA5"
 _START = "1991-01-01"
 _END = "2020-12-31"
 
@@ -39,7 +37,6 @@ def _fetch_climate(lat: float, lon: float) -> dict:
         "longitude": lon,
         "start_date": _START,
         "end_date": _END,
-        "models": _CLIMATE_MODEL,
         "daily": "temperature_2m_mean,precipitation_sum,relative_humidity_2m_mean",
     }
     resp = requests.get(_CLIMATE_URL, params=params, timeout=30)
