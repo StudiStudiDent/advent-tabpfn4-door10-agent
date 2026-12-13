@@ -1,0 +1,125 @@
+"""
+Demo script for the Crop Recommendation Agent.
+
+Runs 3 scripted scenarios showing full routing trace, then optionally
+enters free interactive mode.
+
+Usage:
+    python demo.py              # scripted + interactive
+    python demo.py --scripted   # scripted only
+"""
+
+import sys
+import textwrap
+
+import agent
+from src import session, tabpfn_tool
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+CYAN = "\033[36m"
+GREEN = "\033[32m"
+YELLOW = "\033[33m"
+DIM = "\033[2m"
+
+
+def header(text: str):
+    print(f"\n{BOLD}{CYAN}{'='*60}{RESET}")
+    print(f"{BOLD}{CYAN}{text}{RESET}")
+    print(f"{BOLD}{CYAN}{'='*60}{RESET}")
+
+
+def user_line(text: str):
+    print(f"\n{GREEN}You:{RESET} {text}")
+
+
+def agent_line(text: str):
+    wrapped = textwrap.fill(text, width=78, subsequent_indent="      ")
+    print(f"\n{BOLD}Agent:{RESET} {wrapped}")
+
+
+def divider():
+    print(f"{DIM}{'─'*60}{RESET}")
+
+
+SCRIPTED = [
+    # Scenario 1: Routing E → D → A
+    # City + qualitative soil description → extract + weather + predict
+    "I'm in Nairobi, Kenya. My soil has high nitrogen, low phosphorus, pH around 6.5. What crop should I plant?",
+
+    # Scenario 2: Routing B → C (uses session state from Scenario 1)
+    # Follow-up about a specific crop — no re-state of soil/location
+    "What conditions does coffee need? Would it work with my soil?",
+
+    # Scenario 3: Routing A (session state test)
+    # Pure follow-up — agent must use session, not ask again
+    "What about rice instead?",
+]
+
+
+def run_scripted(messages: list, trace: bool = True) -> list:
+    for i, query in enumerate(SCRIPTED, 1):
+        header(f"Scenario {i}/{len(SCRIPTED)}")
+        user_line(query)
+        divider()
+        if trace:
+            print(f"{DIM}[routing trace]{RESET}")
+        response, messages = agent.chat(query, messages, trace=trace)
+        agent_line(response)
+    return messages
+
+
+def run_interactive(messages: list):
+    header("Interactive Mode — type 'exit' to quit, 'reset' to clear session")
+    print("Ask anything about crops, soil, or your location.\n")
+
+    while True:
+        try:
+            query = input(f"{GREEN}You: {RESET}").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nGoodbye.")
+            break
+
+        if not query:
+            continue
+        if query.lower() == "exit":
+            print("Goodbye.")
+            break
+        if query.lower() == "reset":
+            session.reset()
+            messages = []
+            print(f"{DIM}Session cleared.{RESET}")
+            continue
+
+        divider()
+        print(f"{DIM}[routing trace]{RESET}")
+        response, messages = agent.chat(query, messages, trace=True)
+        agent_line(response)
+
+
+def main():
+    scripted_only = "--scripted" in sys.argv
+
+    print(f"\n{BOLD}Crop Recommendation Agent — TabPFN-4 + Claude{RESET}")
+    print("Loading TabPFN-4 model (80/20 split on crop_yield.csv)...")
+
+    try:
+        accuracy = tabpfn_tool.startup()
+        print(f"TabPFN-4 test accuracy: {accuracy:.1%} on 20% hold-out (440 rows)")
+    except Exception as e:
+        print(f"Warning: TabPFN startup failed: {e}")
+        print("Predictions will trigger lazy load on first call.\n")
+
+    messages: list = []
+    messages = run_scripted(messages, trace=True)
+
+    if not scripted_only:
+        print(f"\n{DIM}Session state after scripted scenarios:{RESET}")
+        print(f"  soil   : {session.SESSION['soil']}")
+        print(f"  climate: {session.SESSION['climate']}")
+        print(f"  location: {session.SESSION['location']}")
+        run_interactive(messages)
+
+
+if __name__ == "__main__":
+    main()

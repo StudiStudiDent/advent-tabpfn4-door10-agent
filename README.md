@@ -1,34 +1,80 @@
 # Advent of TabPFN-4 — Door 10: Best Predictive Agent
 
-Dataset: Crop Recommendation Dataset (2,200 rows, 22 crops, 7 soil/weather features)
+A conversational agent that helps small farmers choose the right crop from natural-language
+descriptions of their soil and location, powered by TabPFN-4 and Claude.
 
-## What we built
+## Dataset note
 
-A Claude-based routing agent that handles natural language queries from farmers. The agent decides whether to call TabPFN-4 for predictions, look up a knowledge base, or combine both.
+`data/crop_yield.csv` is the [Kaggle Crop Recommendation Dataset](https://www.kaggle.com/datasets/atharvaingle/crop-recommendation-dataset)
+(2,200 rows, 22 crops, 100 rows/class). The dataset is **synthetic** — each class follows
+a tight Gaussian distribution. It is used here as an illustrative benchmark, not as a
+real agronomic reference. Test accuracy on a 20% hold-out is reported at startup.
 
-**Three routing scenarios:**
-1. "What crop should I grow?" → TabPFN-4 predicts the best crop from N/P/K/temperature/humidity/pH/rainfall
-2. "What does rice need?" → knowledge base lookup
-3. "Will wheat work for my conditions?" → TabPFN prediction + requirement comparison
+## Architecture
+
+```
+User input (natural language)
+        │
+        ▼
+  session.py  ← persists soil + climate across turns
+        │
+  Router (Claude claude-sonnet-4-6)
+   reads system_prompt.txt routing rules
+        │
+   ┌────┼────┬────┬────┐
+   ▼    ▼    ▼    ▼    ▼
+   E    D    A    B    C
+```
+
+| Tool | File | What it does |
+|------|------|-------------|
+| E — `extract_params_from_text` | `src/extract_tool.py` | Claude Haiku extracts N/P/K/pH from free text |
+| D — `get_weather_forecast` | `src/weather_tool.py` | Open-Meteo ERA5 30-year climatological normals |
+| A — `predict_best_crop` | `src/tabpfn_tool.py` | TabPFN-4, fit once at startup |
+| B — `lookup_crop_requirements` | `src/knowledge_tool.py` | Median+IQR from training data |
+| C — `compare_to_ideal` | `src/knowledge_tool.py` | 1-sigma flagging per feature |
+
+**Routing rules (system_prompt.txt):**
+- City mentioned + weather not in session → D before A
+- Soil params in natural language + not in session → E before A
+- Follow-up questions → agent reads session state, does not ask again
+
+## Climate data
+
+Weather is fetched from [Open-Meteo ERA5 Climate API](https://climate-api.open-meteo.com/v1/climate),
+returning 30-year averages (1991-2020) in the same units as the training data:
+temperature (°C), humidity (%), rainfall (mm/year). No API key required.
+
+`weather_tool_earthengine.py` shows the equivalent Earth Engine query pattern for
+[WeatherNext 3](https://deepmind.google/discover/blog/weathernext/) (Google DeepMind, Sep 2026).
+WeatherNext 3 provides 15-day forecasts, not climatological normals — the ERA5 approach is
+therefore more consistent with the training data.
 
 ## How to run
 
 ```bash
-pip install "tabpfn-client>=0.11.2" anthropic
+pip install -r requirements.txt
 export TABPFN_TOKEN=...
 export ANTHROPIC_API_KEY=...
 python demo.py
 ```
 
-## Architecture
+Output shows, for each turn:
+- Routing trace (which tools were called with which arguments)
+- TabPFN-4 top-3 predictions with probabilities
+- 1-sigma fit assessment per feature
 
-```
-User query
-    ↓
-Router (Claude claude-sonnet-4-6)
-    ├── predict_best_crop(N, P, K, temp, humidity, pH, rainfall) → TabPFN-4
-    ├── lookup_crop_requirements(crop_name) → knowledge_base.py
-    └── compare_to_ideal(conditions, crop) → both
+```bash
+python demo.py --scripted   # scripted scenarios only, no interactive mode
 ```
 
-Data: `data/crop_yield.csv` (not in repo, 22 crops x 100 rows each, perfectly balanced).
+## Demo scenarios
+
+| Scenario | Input | Expected routing |
+|----------|-------|-----------------|
+| 1 | "In Nairobi, Kenya. High nitrogen, low phosphorus, pH 6.5." | E → D → A |
+| 2 | "What conditions does coffee need? Would it work?" | B → C |
+| 3 | "What about rice instead?" | A (from session state) |
+
+Scenario 3 tests that the agent uses session state from scenarios 1-2 without
+asking the user to restate soil or climate values.

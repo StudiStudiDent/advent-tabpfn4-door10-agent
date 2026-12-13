@@ -1,0 +1,100 @@
+"""
+LLM-based parameter extractor.
+
+Extracts soil/climate parameters (N, P, K, ph, temperature, humidity, rainfall)
+from free-form natural language using Claude's JSON output.
+Writes found values into session["soil"].
+"""
+
+import json
+import os
+
+import anthropic
+
+from src import session
+
+FEATURES = {
+    "N": "nitrogen content (kg/ha), typically 0-140",
+    "P": "phosphorus content (kg/ha), typically 5-145",
+    "K": "potassium content (kg/ha), typically 5-205",
+    "ph": "soil pH, typically 3.5-9.5",
+    "temperature": "annual mean temperature in °C",
+    "humidity": "annual mean relative humidity in %",
+    "rainfall": "annual rainfall in mm",
+}
+
+_SYSTEM = """You are a parameter extraction assistant.
+Extract numeric values for soil and climate features from the user's text.
+Return ONLY a valid JSON object with the keys you found.
+Omit keys that are not mentioned or cannot be inferred.
+Use numeric values only (no units, no strings).
+
+Available keys and their meaning:
+N: nitrogen content (kg/ha), typical range 0-140
+P: phosphorus content (kg/ha), typical range 5-145
+K: potassium content (kg/ha), typical range 5-205
+ph: soil pH, typical range 3.5-9.5
+temperature: annual mean temperature in °C
+humidity: annual mean relative humidity in %
+rainfall: annual rainfall in mm
+
+Qualitative hints → reasonable numeric estimates:
+- "high nitrogen" → N: 90
+- "low phosphorus" → P: 20
+- "neutral pH" → ph: 7.0
+- "acidic soil" → ph: 5.5
+- "alkaline soil" → ph: 8.0
+- "moderate humidity" → humidity: 65
+- "low rainfall" → rainfall: 400
+
+Return only a JSON object, nothing else."""
+
+
+def extract_params_from_text(text: str) -> dict:
+    """
+    Extract soil/climate parameters from free-form text using Claude.
+    Returns dict of found parameters and writes them into session["soil"].
+    """
+    client = anthropic.Anthropic()
+    response = client.messages.create(
+        model="claude-haiku-4-5",  # fast + cheap for extraction
+        max_tokens=256,
+        system=_SYSTEM,
+        messages=[{"role": "user", "content": text}],
+    )
+
+    raw = response.content[0].text.strip()
+    # Strip markdown code fences if present
+    if raw.startswith("```"):
+        raw = raw.split("```")[1]
+        if raw.startswith("json"):
+            raw = raw[4:]
+        raw = raw.strip()
+
+    try:
+        params = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"error": f"Could not parse response: {raw}"}
+
+    # Only keep valid feature keys with numeric values
+    valid = {}
+    for k, v in params.items():
+        if k in FEATURES:
+            try:
+                valid[k] = float(v)
+            except (TypeError, ValueError):
+                pass
+
+    # Soil params: N, P, K, ph
+    soil_keys = {"N", "P", "K", "ph"}
+    soil = {k: v for k, v in valid.items() if k in soil_keys}
+    climate = {k: v for k, v in valid.items() if k not in soil_keys}
+
+    session.SESSION["soil"].update(soil)
+    session.SESSION["climate"].update(climate)
+
+    return {
+        "extracted": valid,
+        "session_soil": dict(session.SESSION["soil"]),
+        "session_climate": dict(session.SESSION["climate"]),
+    }
