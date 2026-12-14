@@ -354,7 +354,9 @@ def chat(user_message: str, messages: list, trace: bool = False) -> tuple[str, l
         )
 
         if not response.choices:
-            return "Error: router returned no response.", messages
+            err = "Error: router returned no response."
+            messages = messages + [{"role": "assistant", "content": err}]
+            return err, messages
 
         choice = response.choices[0]
 
