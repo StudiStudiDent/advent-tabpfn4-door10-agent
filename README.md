@@ -30,9 +30,36 @@ User input (natural language)
 |------|------|-------------|
 | E — `extract_params_from_text` | `src/extract_tool.py` | Claude Haiku extracts N/P/K/pH from free text |
 | D — `get_weather_forecast` | `src/weather_tool.py` | Open-Meteo ERA5 30-year climatological normals |
-| A — `predict_best_crop` | `src/tabpfn_tool.py` | TabPFN-4, fit once at startup |
+| A — `predict_best_crop` | `src/tabpfn_tool.py` | TabPFN-4 + SAP-RPT-1.6 Decisions confidence |
 | B — `lookup_crop_requirements` | `src/knowledge_tool.py` | Median+IQR from training data |
 | C — `compare_to_ideal` | `src/knowledge_tool.py` | 1-sigma flagging per feature |
+
+## Dual-model confidence
+
+Tool A combines two pretrained in-context learners — no gradient descent in either:
+
+1. **TabPFN-4** (`src/tabpfn_tool.py`) — tabular classification, fit once at startup, `predict_proba()` per request. Returns top-3 crops with class probabilities.
+
+2. **SAP-RPT-1.6 Decisions** (`src/rpt_tool.py`) — structured decision endpoint (`POST /api/systemone`) at [rpt.cloud.sap](https://rpt.cloud.sap/). Given the same 7 soil/climate features as `state`, it asks a `noul` question ("Are these conditions well-suited for `<crop>`?") against 30 few-shot examples drawn from the training set. Returns a calibrated probability of suitability.
+
+The two probabilities are combined into a single confidence label:
+
+| TabPFN | RPT | Label |
+|--------|-----|-------|
+| ≥ 60% | ≥ 60% · diff < 25 pp | `HIGH — both models agree` |
+| any | any · diff < 25 pp | `MODERATE` |
+| any | any · diff ≥ 25 pp | `UNCERTAIN — models disagree` |
+| — | unavailable | `HIGH / MODERATE / LOW` from TabPFN only |
+
+Example trace output:
+```
+  [RESULT] TabPFN-4 + SAP-RPT-1.6
+    rice          TabPFN 82%  RPT 87%  ★ confidence: HIGH  (TabPFN 82% · RPT 87% — both agree)
+    maize         TabPFN 11%
+    coffee        TabPFN  7%
+```
+
+Set `SAP_RPT_TOKEN` to enable the cross-check; without it the agent runs on TabPFN alone.
 
 **Routing rules (system_prompt.txt):**
 - City mentioned + weather not in session → D before A
@@ -83,6 +110,8 @@ therefore more consistent with the training data.
 ```bash
 pip install -r requirements.txt
 export TABPFN_TOKEN=...
+export SAP_RPT_TOKEN=bfm_...  # optional — enables dual-model confidence check
+                               # get token at https://rpt.cloud.sap/ → Settings
 # LiteLLM-compatible OpenAI endpoint (or any OpenAI-compatible proxy):
 export OPENAI_API_KEY=...
 export OPENAI_BASE_URL=http://localhost:6655/litellm/v1
@@ -98,16 +127,16 @@ Output shows, for each turn:
 python demo.py --scripted   # scripted scenarios only, no interactive mode
 ```
 
-The agent uses Anthropic models via a LiteLLM-compatible proxy. If running directly against the Anthropic API instead of a LiteLLM proxy, replace the env vars:
+The agent uses Anthropic models via a LiteLLM-compatible proxy. If running directly against the Anthropic API, use:
 
 ```bash
 # LiteLLM proxy (default):
 export OPENAI_API_KEY=<litellm-key>
 export OPENAI_BASE_URL=http://localhost:6655/litellm/v1
 
-# Direct Anthropic API:
-export OPENAI_API_KEY=<anthropic-key>
-export OPENAI_BASE_URL=https://api.anthropic.com/v1
+# Direct Anthropic via OpenAI-compatible layer:
+export OPENAI_API_KEY=<anthropic-api-key>
+export OPENAI_BASE_URL=https://api.anthropic.com
 ```
 
 Models used: `claude-sonnet-4-6` (router), `claude-haiku-4-5` (query classifier).

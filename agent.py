@@ -51,19 +51,24 @@ def classify_query(user_message: str, session_soil: dict, session_climate: dict)
     if session_climate:
         ctx += f"Session climate: {session_climate}\n"
     content = f"{ctx}Question: {user_message}"
-    response = client.chat.completions.create(
-        model=CLASSIFIER_MODEL,
-        max_tokens=80,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": _CLASSIFY_SYSTEM},
-            {"role": "user", "content": content},
-        ],
-    )
     try:
-        return json.loads(response.choices[0].message.content)
+        response = client.chat.completions.create(
+            model=CLASSIFIER_MODEL,
+            max_tokens=80,
+            messages=[
+                {"role": "system", "content": _CLASSIFY_SYSTEM},
+                {"role": "user", "content": content},
+            ],
+        )
+        text = response.choices[0].message.content or ""
+        # Extract JSON from response (may be wrapped in markdown code fences)
+        start = text.find("{")
+        end = text.rfind("}") + 1
+        if start >= 0 and end > start:
+            return json.loads(text[start:end])
     except Exception:
-        return {"type": "general", "reason": "classification failed"}
+        pass
+    return {"type": "general", "reason": "classification unavailable"}
 
 
 def _client() -> openai.OpenAI:
@@ -123,6 +128,8 @@ TOOLS = [
             "name": "predict_best_crop",
             "description": (
                 "Predict the Top-3 most suitable crops using TabPFN-4. "
+                "The top-1 recommendation is cross-checked by SAP-RPT-1.6 Decisions "
+                "(/api/systemone) to produce a calibrated dual-model confidence label. "
                 "Requires all 7 feature values: N, P, K, temperature, humidity, ph, rainfall. "
                 "Values are taken from session state if not provided."
             ),
@@ -290,7 +297,21 @@ def chat(user_message: str, messages: list, trace: bool = False) -> tuple[str, l
                 result = _run_tool(tc.function.name, args)
                 if trace:
                     parsed = json.loads(result)
-                    print(f"  [RESULT] {json.dumps(parsed, ensure_ascii=False)[:200]}")
+                    # Highlight dual-model confidence for predict_best_crop
+                    if tc.function.name == "predict_best_crop" and "recommendations" in parsed:
+                        recs = parsed["recommendations"]
+                        top1 = recs[0]
+                        conf = top1.get("confidence", "")
+                        models = parsed.get("models", "TabPFN-4")
+                        print(f"  [RESULT] {models}")
+                        for r in recs:
+                            label = f"  ★ confidence: {conf}" if r == top1 else ""
+                            prob_key = "tabpfn_probability" if "tabpfn_probability" in r else "probability"
+                            print(f"    {r['crop']:12s}  TabPFN {r.get(prob_key, 0):.0%}"
+                                  + (f"  RPT {r['rpt_probability']:.0%}" if r.get("rpt_probability") is not None else "")
+                                  + label)
+                    else:
+                        print(f"  [RESULT] {json.dumps(parsed, ensure_ascii=False)[:200]}")
                 messages = messages + [
                     {"role": "tool", "tool_call_id": tc.id, "content": result}
                 ]
