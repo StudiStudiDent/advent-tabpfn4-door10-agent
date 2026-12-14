@@ -7,6 +7,9 @@ Subsequent calls to predict_best_crop() only run predict_proba() — no re-fit.
 When SAP_RPT_TOKEN is set, predict_best_crop() also calls SAP-RPT-Decisions
 (/api/systemone) to cross-check the top-1 recommendation and returns a
 calibrated confidence label from both models.
+
+Feature importance is computed once at startup via permutation importance
+on the hold-out test set (n_repeats=1) and exposed via get_feature_importance().
 """
 
 import os
@@ -14,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.inspection import permutation_importance
 from sklearn.model_selection import train_test_split
 
 from src.rpt_tool import confidence_label, rpt_confidence
@@ -25,10 +29,11 @@ TARGET = "label"
 _clf = None
 _classes: list[str] = []
 _test_accuracy: float | None = None
+_feature_importances: list[dict] | None = None  # ranked list, most important first
 
 
 def _init():
-    global _clf, _classes, _test_accuracy
+    global _clf, _classes, _test_accuracy, _feature_importances
 
     from tabpfn_client import TabPFNClassifier
 
@@ -46,6 +51,23 @@ def _init():
 
     y_pred = _clf.predict(X_test)
     _test_accuracy = float((y_pred == y_test).mean())
+
+    # Permutation importance — shuffles each feature once and measures accuracy drop.
+    # Uses a small sample (100 rows) to limit API calls during startup.
+    rng = np.random.default_rng(42)
+    idx = rng.choice(len(X_test), size=min(100, len(X_test)), replace=False)
+    perm = permutation_importance(
+        _clf, X_test[idx], y_test[idx],
+        n_repeats=1, scoring="accuracy", random_state=42,
+    )
+    ranked = sorted(
+        zip(FEATURES, perm.importances_mean.tolist()),
+        key=lambda x: x[1], reverse=True,
+    )
+    _feature_importances = [
+        {"feature": f, "importance": round(imp, 4)} for f, imp in ranked
+    ]
+
     return _test_accuracy
 
 
@@ -56,6 +78,13 @@ def startup() -> float:
 
 def get_test_accuracy() -> float | None:
     return _test_accuracy
+
+
+def get_feature_importance() -> list[dict]:
+    """Return features ranked by permutation importance (most important first)."""
+    if _feature_importances is None:
+        _init()
+    return _feature_importances or []
 
 
 def predict_best_crop(

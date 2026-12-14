@@ -193,6 +193,23 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_feature_importance",
+            "description": (
+                "Return the 7 soil/climate features ranked by their importance to the "
+                "TabPFN-4 crop prediction, measured by permutation importance on the "
+                "hold-out test set. Use when the user asks which features matter most, "
+                "which inputs drive the recommendation, or how reliable the prediction is."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
 ]
 
 
@@ -217,6 +234,8 @@ def _run_tool(name: str, args: dict) -> str:
         elif name == "compare_to_ideal":
             conditions = args.get("user_conditions") or session.get_all_params()
             result = knowledge_tool.compare_to_ideal(conditions, args["crop_name"])
+        elif name == "get_feature_importance":
+            result = tabpfn_tool.get_feature_importance()
         else:
             result = {"error": f"Unknown tool: {name}"}
     except KeyError as e:

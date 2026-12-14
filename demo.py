@@ -1,7 +1,7 @@
 """
 Demo script for the Crop Recommendation Agent.
 
-Runs 5 scripted scenarios showing full routing trace, then optionally
+Runs 6 scripted scenarios showing full routing trace, then optionally
 enters free interactive mode.
 
 Usage:
@@ -78,6 +78,12 @@ SCRIPTED = [
     (
         "I moved to Mumbai, India. Keep my soil values. What do you recommend now?",
         "PREDICTION — new climate, session soil reused",
+    ),
+
+    # Scenario 6: Feature importance — which inputs drove the model?
+    (
+        "Which features matter most to your crop predictions? What does TabPFN rely on?",
+        "GENERAL — get_feature_importance, no TabPFN prediction call",
     ),
 ]
 

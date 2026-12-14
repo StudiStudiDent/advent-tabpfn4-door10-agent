@@ -33,6 +33,7 @@ User input (natural language)
 | A — `predict_best_crop` | `src/tabpfn_tool.py` | TabPFN-4 + SAP-RPT-1.6 Decisions confidence |
 | B — `lookup_crop_requirements` | `src/knowledge_tool.py` | Median+IQR from training data |
 | C — `compare_to_ideal` | `src/knowledge_tool.py` | 1-sigma flagging per feature |
+| F — `get_feature_importance` | `src/tabpfn_tool.py` | Permutation importance ranked by accuracy drop |
 
 ## Dual-model confidence
 
@@ -62,6 +63,27 @@ Example trace output (requires `SAP_RPT_TOKEN`):
 ```
 
 Set `SAP_RPT_TOKEN` to enable the cross-check; without it the agent runs on TabPFN alone.
+
+## Feature importance
+
+Tool F (`get_feature_importance`) answers "which inputs drove this prediction?" using
+permutation importance computed once at startup on the 20% hold-out test set.
+Permutation importance shuffles each feature independently and measures the resulting
+accuracy drop — a large drop means the model relies heavily on that feature.
+
+Example response:
+```
+rainfall      0.3821   ████████████████████
+humidity      0.2104   ███████████
+temperature   0.1693   █████████
+ph            0.1134   ██████
+N             0.0812   ████
+K             0.0441   ██
+P             0.0218   █
+```
+
+The agent surfaces this whenever the user asks "which features matter?", "how confident
+should I be?", or "what does the model focus on?".
 
 **Routing rules (system_prompt.txt):**
 - City mentioned + weather not in session → D before A
