@@ -9,7 +9,7 @@ Writes found values into session["soil"].
 import json
 import os
 
-import anthropic
+import openai
 
 from src import session
 
@@ -50,20 +50,26 @@ Qualitative hints → reasonable numeric estimates:
 Return only a JSON object, nothing else."""
 
 
+def _client():
+    return openai.OpenAI()
+
+
 def extract_params_from_text(text: str) -> dict:
     """
     Extract soil/climate parameters from free-form text using Claude.
     Returns dict of found parameters and writes them into session["soil"].
     """
-    client = anthropic.Anthropic()
-    response = client.messages.create(
-        model="claude-haiku-4-5",  # fast + cheap for extraction
+    client = _client()
+    response = client.chat.completions.create(
+        model="claude-haiku-4-5",
         max_tokens=256,
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": text}],
+        messages=[
+            {"role": "system", "content": _SYSTEM},
+            {"role": "user", "content": text},
+        ],
     )
 
-    raw = response.content[0].text.strip()
+    raw = response.choices[0].message.content.strip()
     # Strip markdown code fences if present
     if raw.startswith("```"):
         raw = raw.split("```")[1]

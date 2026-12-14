@@ -13,10 +13,11 @@ Tools:
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
-import anthropic
+import openai
 
 from src import session
 from src import weather_tool, tabpfn_tool, knowledge_tool, extract_tool
@@ -24,102 +25,125 @@ from src import weather_tool, tabpfn_tool, knowledge_tool, extract_tool
 ROUTER_MODEL = "claude-sonnet-4-6"
 SYSTEM_PROMPT_PATH = Path(__file__).parent / "system_prompt.txt"
 
+
+def _client() -> openai.OpenAI:
+    # Reads OPENAI_BASE_URL and OPENAI_API_KEY from env automatically.
+    # For LiteLLM: export OPENAI_BASE_URL=http://localhost:6655/litellm/v1
+    #              export OPENAI_API_KEY=<hyperspace_key>
+    return openai.OpenAI()
+
+
 TOOLS = [
     {
-        "name": "extract_params_from_text",
-        "description": (
-            "Extract soil and climate parameters (N, P, K, ph, temperature, humidity, "
-            "rainfall) from free-form natural language. Use when the user describes soil "
-            "quality or climate in words rather than numbers."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "text": {
-                    "type": "string",
-                    "description": "The user's text containing soil/climate descriptions.",
-                }
-            },
-            "required": ["text"],
-        },
-    },
-    {
-        "name": "get_weather_forecast",
-        "description": (
-            "Fetch 30-year climatological normals (1991-2020) for a city using "
-            "Open-Meteo ERA5. Returns annual mean temperature (°C), humidity (%), "
-            "and rainfall (mm/year). Call this BEFORE predict_best_crop when the user "
-            "mentions a location and weather params are not in session state."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "city_name": {
-                    "type": "string",
-                    "description": "City or region name, e.g. 'Nairobi' or 'Punjab, India'.",
-                }
-            },
-            "required": ["city_name"],
-        },
-    },
-    {
-        "name": "predict_best_crop",
-        "description": (
-            "Predict the Top-3 most suitable crops using TabPFN-4. "
-            "Requires all 7 feature values: N, P, K, temperature, humidity, ph, rainfall. "
-            "Values are taken from session state if not provided."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "N": {"type": "number", "description": "Nitrogen content (kg/ha)"},
-                "P": {"type": "number", "description": "Phosphorus content (kg/ha)"},
-                "K": {"type": "number", "description": "Potassium content (kg/ha)"},
-                "temperature": {"type": "number", "description": "Mean temperature (°C)"},
-                "humidity": {"type": "number", "description": "Mean relative humidity (%)"},
-                "ph": {"type": "number", "description": "Soil pH"},
-                "rainfall": {"type": "number", "description": "Annual rainfall (mm)"},
-            },
-            "required": ["N", "P", "K", "temperature", "humidity", "ph", "rainfall"],
-        },
-    },
-    {
-        "name": "lookup_crop_requirements",
-        "description": (
-            "Look up the typical soil and climate requirements for a specific crop "
-            "from the knowledge base. Returns median values and typical ranges."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "crop_name": {
-                    "type": "string",
-                    "description": "Crop name, e.g. 'rice', 'coffee', 'maize'.",
-                }
-            },
-            "required": ["crop_name"],
-        },
-    },
-    {
-        "name": "compare_to_ideal",
-        "description": (
-            "Compare current user conditions to ideal conditions for a specific crop. "
-            "Flags each feature as within_range, too_low, or too_high using 1-sigma bounds. "
-            "Uses current session state for user conditions unless overridden."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "crop_name": {
-                    "type": "string",
-                    "description": "Crop name to compare against.",
+        "type": "function",
+        "function": {
+            "name": "extract_params_from_text",
+            "description": (
+                "Extract soil and climate parameters (N, P, K, ph, temperature, humidity, "
+                "rainfall) from free-form natural language. Use when the user describes soil "
+                "quality or climate in words rather than numbers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "The user's text containing soil/climate descriptions.",
+                    }
                 },
-                "user_conditions": {
-                    "type": "object",
-                    "description": "Optional override for user conditions. If omitted, session state is used.",
-                },
+                "required": ["text"],
             },
-            "required": ["crop_name"],
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather_forecast",
+            "description": (
+                "Fetch 30-year climatological normals (1991-2020) for a city using "
+                "Open-Meteo ERA5. Returns annual mean temperature (°C), humidity (%), "
+                "and rainfall (mm/year). Call this BEFORE predict_best_crop when the user "
+                "mentions a location and weather params are not in session state."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "city_name": {
+                        "type": "string",
+                        "description": "City or region name, e.g. 'Nairobi' or 'Punjab, India'.",
+                    }
+                },
+                "required": ["city_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "predict_best_crop",
+            "description": (
+                "Predict the Top-3 most suitable crops using TabPFN-4. "
+                "Requires all 7 feature values: N, P, K, temperature, humidity, ph, rainfall. "
+                "Values are taken from session state if not provided."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "N": {"type": "number", "description": "Nitrogen content (kg/ha)"},
+                    "P": {"type": "number", "description": "Phosphorus content (kg/ha)"},
+                    "K": {"type": "number", "description": "Potassium content (kg/ha)"},
+                    "temperature": {"type": "number", "description": "Mean temperature (°C)"},
+                    "humidity": {"type": "number", "description": "Mean relative humidity (%)"},
+                    "ph": {"type": "number", "description": "Soil pH"},
+                    "rainfall": {"type": "number", "description": "Annual rainfall (mm)"},
+                },
+                "required": ["N", "P", "K", "temperature", "humidity", "ph", "rainfall"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "lookup_crop_requirements",
+            "description": (
+                "Look up the typical soil and climate requirements for a specific crop "
+                "from the knowledge base. Returns median values and typical ranges."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop_name": {
+                        "type": "string",
+                        "description": "Crop name, e.g. 'rice', 'coffee', 'maize'.",
+                    }
+                },
+                "required": ["crop_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "compare_to_ideal",
+            "description": (
+                "Compare current user conditions to ideal conditions for a specific crop. "
+                "Flags each feature as within_range, too_low, or too_high using 1-sigma bounds. "
+                "Uses current session state for user conditions unless overridden."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop_name": {
+                        "type": "string",
+                        "description": "Crop name to compare against.",
+                    },
+                    "user_conditions": {
+                        "type": "object",
+                        "description": "Optional override for user conditions. If omitted, session state is used.",
+                    },
+                },
+                "required": ["crop_name"],
+            },
         },
     },
 ]
@@ -160,54 +184,66 @@ def chat(user_message: str, messages: list, trace: bool = False) -> tuple[str, l
     """
     Run one turn of the agentic loop.
     Returns (assistant_text, updated_messages).
+    messages does NOT include the system prompt — it's prepended per call.
     """
-    client = anthropic.Anthropic()
+    client = _client()
     system_prompt = SYSTEM_PROMPT_PATH.read_text()
 
     messages = messages + [{"role": "user", "content": user_message}]
 
     while True:
-        response = client.messages.create(
+        api_messages = [{"role": "system", "content": system_prompt}] + messages
+
+        response = client.chat.completions.create(
             model=ROUTER_MODEL,
             max_tokens=2048,
-            system=system_prompt,
-            messages=messages,
+            messages=api_messages,
             tools=TOOLS,
         )
 
-        # Collect assistant content
-        assistant_blocks = response.content
-        messages = messages + [{"role": "assistant", "content": assistant_blocks}]
+        choice = response.choices[0]
 
-        if response.stop_reason == "end_turn":
-            # Extract text response
-            text = " ".join(
-                block.text for block in assistant_blocks
-                if hasattr(block, "text")
-            ).strip()
+        if choice.finish_reason == "stop":
+            text = choice.message.content or ""
+            messages = messages + [{"role": "assistant", "content": text}]
             return text, messages
 
-        if response.stop_reason == "tool_use":
-            tool_results = []
-            for block in assistant_blocks:
-                if block.type != "tool_use":
-                    continue
+        if choice.finish_reason == "tool_calls":
+            tool_calls = choice.message.tool_calls or []
+
+            # Add assistant message with tool calls to history
+            assistant_msg: dict = {
+                "role": "assistant",
+                "content": choice.message.content,
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                    for tc in tool_calls
+                ],
+            }
+            messages = messages + [assistant_msg]
+
+            # Execute each tool and append result
+            for tc in tool_calls:
+                args = json.loads(tc.function.arguments)
                 if trace:
-                    print(f"  [TOOL] {block.name}({json.dumps(block.input, ensure_ascii=False)})")
-                result = _run_tool(block.name, block.input)
+                    print(f"  [TOOL] {tc.function.name}({json.dumps(args, ensure_ascii=False)})")
+                result = _run_tool(tc.function.name, args)
                 if trace:
                     parsed = json.loads(result)
                     print(f"  [RESULT] {json.dumps(parsed, ensure_ascii=False)[:200]}")
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": result,
-                })
-            messages = messages + [{"role": "user", "content": tool_results}]
-            # Continue loop — Claude will process results and reply
+                messages = messages + [
+                    {"role": "tool", "tool_call_id": tc.id, "content": result}
+                ]
+            # Loop — Claude processes results and replies
 
         else:
-            # Unexpected stop reason
             break
 
     return "", messages
