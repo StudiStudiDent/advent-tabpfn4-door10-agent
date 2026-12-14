@@ -62,7 +62,8 @@ def _client():
 def extract_params_from_text(text: str) -> dict:
     """
     Extract soil/climate parameters from free-form text using Claude.
-    Returns dict of found parameters and writes them into session["soil"].
+    Returns dict of found parameters and writes them into session["soil"]
+    (N, P, K, ph) and session["climate"] (temperature, humidity, rainfall).
     """
     client = _client()
     response = client.chat.completions.create(
@@ -74,7 +75,7 @@ def extract_params_from_text(text: str) -> dict:
         ],
     )
 
-    raw = response.choices[0].message.content.strip()
+    raw = (response.choices[0].message.content or "").strip()
     # Strip markdown code fences if present
     if raw.startswith("```"):
         raw = raw.split("```")[1]
