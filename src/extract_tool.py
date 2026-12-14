@@ -3,7 +3,8 @@ LLM-based parameter extractor.
 
 Extracts soil/climate parameters (N, P, K, ph, temperature, humidity, rainfall)
 from free-form natural language using Claude's JSON output.
-Writes found values into session["soil"].
+Writes found values into session["soil"] (N, P, K, ph) and session["climate"]
+(temperature, humidity, rainfall).
 """
 
 import json
@@ -75,7 +76,12 @@ def extract_params_from_text(text: str) -> dict:
         ],
     )
 
+    if not response.choices:
+        return {"error": "No response from LLM (empty choices)"}
+
     raw = (response.choices[0].message.content or "").strip()
+    if not raw:
+        return {"error": "LLM returned empty response"}
     # Strip markdown code fences if present
     if raw.startswith("```"):
         raw = raw.split("```")[1]

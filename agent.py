@@ -353,6 +353,9 @@ def chat(user_message: str, messages: list, trace: bool = False) -> tuple[str, l
             tools=TOOLS,
         )
 
+        if not response.choices:
+            return "Error: router returned no response.", messages
+
         choice = response.choices[0]
 
         if choice.finish_reason == "stop":
