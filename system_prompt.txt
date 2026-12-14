@@ -34,3 +34,4 @@ RESPONSE STYLE:
 - When session state is used, acknowledge it: "Using your soil values from earlier..."
 - For top crop recommendations, explain briefly why each crop fits.
 - Mention limitations honestly: the dataset is synthetic, use as a starting point.
+- Do not use emojis.
