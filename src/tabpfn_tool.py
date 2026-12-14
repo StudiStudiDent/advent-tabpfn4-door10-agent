@@ -44,6 +44,7 @@ _classes_sdk: list[str] = []
 # --- shared state (both backends) ---
 _classes: list[str] = []
 _test_accuracy: float | None = None
+_test_n_rows: int = 0
 _feature_importances: list[dict] | None = None
 
 
@@ -52,7 +53,7 @@ _feature_importances: list[dict] | None = None
 # ---------------------------------------------------------------------------
 
 def _init_sdk():
-    global _clf, _classes_sdk, _classes, _test_accuracy, _feature_importances
+    global _clf, _classes_sdk, _classes, _test_accuracy, _test_n_rows, _feature_importances
 
     from tabpfn_client import TabPFNClassifier
     from sklearn.inspection import permutation_importance
@@ -72,6 +73,7 @@ def _init_sdk():
 
     y_pred = _clf.predict(X_test)
     _test_accuracy = float((y_pred == y_test).mean())
+    _test_n_rows = len(X_test)
 
     # Permutation importance — 100-row sample, 1 repeat to limit API calls.
     rng = np.random.default_rng(42)
@@ -95,13 +97,15 @@ def _init_sdk():
 # ---------------------------------------------------------------------------
 
 def _init_mcp():
-    global _classes, _test_accuracy, _feature_importances
+    global _classes, _test_accuracy, _test_n_rows, _feature_importances
 
     from src import tabpfn_mcp
     accuracy, classes, importances = tabpfn_mcp.startup()
     _classes = classes
     _test_accuracy = accuracy
     _feature_importances = importances
+    # infer from same 80/20 split used by tabpfn_mcp.startup()
+    _test_n_rows = int(len(pd.read_csv(DATA_PATH)) * 0.2)
     return accuracy
 
 
@@ -118,6 +122,10 @@ def startup() -> float:
 
 def get_test_accuracy() -> float | None:
     return _test_accuracy
+
+
+def get_test_n_rows() -> int:
+    return _test_n_rows
 
 
 def get_feature_importance() -> list[dict]:
@@ -154,6 +162,8 @@ def predict_best_crop(
 
     if _use_mcp:
         from src import tabpfn_mcp
+        if tabpfn_mcp._train_dataset_id is None:
+            _init_mcp()
         proba_list = tabpfn_mcp.predict(features)
         proba = np.array(proba_list)
         classes = tabpfn_mcp._classes or _classes

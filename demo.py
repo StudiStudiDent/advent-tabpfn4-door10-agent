@@ -131,12 +131,14 @@ def run_interactive(messages: list):
 def main():
     scripted_only = "--scripted" in sys.argv
 
-    print(f"\n{BOLD}Crop Recommendation Agent — TabPFN-4 + Claude{RESET}")
-    print("Loading TabPFN-4 model (80/20 split on crop_yield.csv)...")
+    backend = "TabPFN-4-MCP" if tabpfn_tool._use_mcp else "TabPFN-4"
+    print(f"\n{BOLD}Crop Recommendation Agent — {backend} + Claude{RESET}")
+    print(f"Loading {backend} model (80/20 split on crop_yield.csv)...")
 
     try:
         accuracy = tabpfn_tool.startup()
-        print(f"TabPFN-4 test accuracy: {accuracy:.1%} on 20% hold-out (440 rows)")
+        n_rows = tabpfn_tool.get_test_n_rows()
+        print(f"{backend} test accuracy: {accuracy:.1%} on 20% hold-out ({n_rows} rows)")
     except Exception as e:
         print(f"Warning: TabPFN startup failed: {e}")
         print("Predictions will trigger lazy load on first call.\n")
