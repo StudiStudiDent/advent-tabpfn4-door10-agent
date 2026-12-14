@@ -8,6 +8,7 @@ Writes found values into session["soil"].
 
 import json
 import os
+import re
 
 import openai
 
@@ -101,8 +102,8 @@ def extract_params_from_text(text: str) -> dict:
     climate = {k: v for k, v in valid.items() if k not in soil_keys}
 
     # Track whether K came from text or the prompt's dataset-median default
-    user_mentioned_k = any(
-        kw in text.lower() for kw in ("potassium", " k ", "k:", "k=")
+    user_mentioned_k = bool(
+        re.search(r"\bk\b|\bpotassium\b|\bpotash\b", text, re.IGNORECASE)
     )
     defaults_applied = ["K=40 (dataset median)"] if "K" in soil and not user_mentioned_k else []
 
