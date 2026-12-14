@@ -47,6 +47,10 @@ Qualitative hints → reasonable numeric estimates:
 - "moderate humidity" → humidity: 65
 - "low rainfall" → rainfall: 400
 
+Default when not mentioned at all:
+- K (potassium): always include K: 40 if the user did not mention potassium at all.
+  40 kg/ha is the dataset-median fallback. This keeps predictions deterministic.
+
 Return only a JSON object, nothing else."""
 
 
@@ -96,11 +100,20 @@ def extract_params_from_text(text: str) -> dict:
     soil = {k: v for k, v in valid.items() if k in soil_keys}
     climate = {k: v for k, v in valid.items() if k not in soil_keys}
 
+    # Track whether K came from text or the prompt's dataset-median default
+    user_mentioned_k = any(
+        kw in text.lower() for kw in ("potassium", " k ", "k:", "k=")
+    )
+    defaults_applied = ["K=40 (dataset median)"] if "K" in soil and not user_mentioned_k else []
+
     session.SESSION["soil"].update(soil)
     session.SESSION["climate"].update(climate)
 
-    return {
+    result = {
         "extracted": valid,
         "session_soil": dict(session.SESSION["soil"]),
         "session_climate": dict(session.SESSION["climate"]),
     }
+    if defaults_applied:
+        result["defaults_applied"] = defaults_applied
+    return result
