@@ -55,7 +55,9 @@ therefore more consistent with the training data.
 ```bash
 pip install -r requirements.txt
 export TABPFN_TOKEN=...
-export ANTHROPIC_API_KEY=...
+# LiteLLM-compatible OpenAI endpoint (or any OpenAI-compatible proxy):
+export OPENAI_API_KEY=...
+export OPENAI_BASE_URL=http://localhost:6655/litellm/v1
 python demo.py
 ```
 
@@ -74,7 +76,7 @@ python demo.py --scripted   # scripted scenarios only, no interactive mode
 |----------|-------|-----------------|
 | 1 | "In Nairobi, Kenya. High nitrogen, low phosphorus, pH 6.5." | E → D → A |
 | 2 | "What conditions does coffee need? Would it work?" | B → C |
-| 3 | "What about rice instead?" | A (from session state) |
+| 3 | "What about rice instead?" | B → C (session state used, no re-query) |
 
-Scenario 3 tests that the agent uses session state from scenarios 1-2 without
+Scenario 3 tests that the agent uses session state from scenarios 1–2 without
 asking the user to restate soil or climate values.
