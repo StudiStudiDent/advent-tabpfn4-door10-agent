@@ -23,9 +23,11 @@ YELLOW = "\033[33m"
 DIM = "\033[2m"
 
 
-def header(text: str):
+def header(text: str, route_hint: str = ""):
     print(f"\n{BOLD}{CYAN}{'='*60}{RESET}")
     print(f"{BOLD}{CYAN}{text}{RESET}")
+    if route_hint:
+        print(f"{DIM}Expected: {route_hint}{RESET}")
     print(f"{BOLD}{CYAN}{'='*60}{RESET}")
 
 
@@ -45,21 +47,44 @@ def divider():
 SCRIPTED = [
     # Scenario 1: Routing E → D → A
     # City + qualitative soil description → extract + weather + predict
-    "I'm in Nairobi, Kenya. My soil has high nitrogen, low phosphorus, pH around 6.5. What crop should I plant?",
+    (
+        "I'm in Nairobi, Kenya. My soil has high nitrogen, low phosphorus, pH around 6.5. What crop should I plant?",
+        "PREDICTION — extract soil + fetch climate + TabPFN",
+    ),
 
     # Scenario 2: Routing B → C (uses session state from Scenario 1)
     # Follow-up about a specific crop — no re-state of soil/location
-    "What conditions does coffee need? Would it work with my soil?",
+    (
+        "What conditions does coffee need? Would it work with my soil?",
+        "COMPARISON — lookup crop + compare to session soil",
+    ),
 
-    # Scenario 3: Routing A (session state test)
+    # Scenario 3: Routing B → C (session state test)
     # Pure follow-up — agent must use session, not ask again
-    "What about rice instead?",
+    (
+        "What about rice instead?",
+        "COMPARISON — session state reused, no re-query",
+    ),
+
+    # Scenario 4: Pure lookup — no TabPFN needed
+    # Tests that the agent does NOT call predict_best_crop for a knowledge question
+    (
+        "What nitrogen level does maize typically need to grow well?",
+        "LOOKUP — knowledge base only, no TabPFN",
+    ),
+
+    # Scenario 5: New location, session soil reused
+    # Tests that D (weather) is re-fetched for new city while soil stays from session
+    (
+        "I moved to Mumbai, India. Keep my soil values. What do you recommend now?",
+        "PREDICTION — new climate, session soil reused",
+    ),
 ]
 
 
 def run_scripted(messages: list, trace: bool = True) -> list:
-    for i, query in enumerate(SCRIPTED, 1):
-        header(f"Scenario {i}/{len(SCRIPTED)}")
+    for i, (query, route_hint) in enumerate(SCRIPTED, 1):
+        header(f"Scenario {i}/{len(SCRIPTED)}", route_hint)
         user_line(query)
         divider()
         if trace:

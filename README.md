@@ -39,6 +39,34 @@ User input (natural language)
 - Soil params in natural language + not in session → E before A
 - Follow-up questions → agent reads session state, does not ask again
 
+## Routing
+
+Every query passes through a two-step routing decision before tools are called:
+
+**Step 1 — Query classification** (fast LLM call, `claude-haiku-4-5`):
+Classifies the query as `prediction`, `lookup`, `comparison`, or `general`.
+
+**Step 2 — Tool selection** (router, `claude-sonnet-4-6`):
+Picks the specific tools consistent with the classification.
+
+Example routing trace:
+```
+[ROUTE: PREDICTION] User wants crop recommendation from Nairobi soil and climate
+  [TOOL] extract_params_from_text({"text": "high nitrogen, low phosphorus, pH 6.5"})
+  [TOOL] get_weather_forecast({"city_name": "Nairobi, Kenya"})
+  [TOOL] predict_best_crop({...})
+
+[ROUTE: LOOKUP] User wants to know rice requirements — no TabPFN needed
+  [TOOL] lookup_crop_requirements({"crop_name": "rice"})
+```
+
+| Classification | TabPFN called | Tools |
+|---|---|---|
+| prediction | yes | E → D → A |
+| lookup | no | B |
+| comparison | no | B → C |
+| general | no | — |
+
 ## Climate data
 
 Weather is fetched from [Open-Meteo ERA5 Climate API](https://climate-api.open-meteo.com/v1/climate),
@@ -70,13 +98,30 @@ Output shows, for each turn:
 python demo.py --scripted   # scripted scenarios only, no interactive mode
 ```
 
+The agent uses Anthropic models via a LiteLLM-compatible proxy. If running directly against the Anthropic API instead of a LiteLLM proxy, replace the env vars:
+
+```bash
+# LiteLLM proxy (default):
+export OPENAI_API_KEY=<litellm-key>
+export OPENAI_BASE_URL=http://localhost:6655/litellm/v1
+
+# Direct Anthropic API:
+export OPENAI_API_KEY=<anthropic-key>
+export OPENAI_BASE_URL=https://api.anthropic.com/v1
+```
+
+Models used: `claude-sonnet-4-6` (router), `claude-haiku-4-5` (query classifier).
+
 ## Demo scenarios
 
-| Scenario | Input | Expected routing |
-|----------|-------|-----------------|
-| 1 | "In Nairobi, Kenya. High nitrogen, low phosphorus, pH 6.5." | E → D → A |
-| 2 | "What conditions does coffee need? Would it work?" | B → C |
-| 3 | "What about rice instead?" | B → C (session state used, no re-query) |
+| Scenario | Route | Input | Tools |
+|----------|-------|-------|-------|
+| 1 | PREDICTION | "In Nairobi, Kenya. High nitrogen, low phosphorus, pH 6.5." | E → D → A |
+| 2 | COMPARISON | "What conditions does coffee need? Would it work?" | B → C |
+| 3 | COMPARISON | "What about rice instead?" | B → C (session state) |
+| 4 | LOOKUP | "What nitrogen level does maize typically need?" | B only |
+| 5 | PREDICTION | "I moved to Mumbai, India. Keep my soil. What do you recommend?" | D → A (session soil) |
 
-Scenario 3 tests that the agent uses session state from scenarios 1–2 without
-asking the user to restate soil or climate values.
+Scenarios 2–3 test session state: soil and climate from scenario 1 are reused without re-asking.
+Scenario 4 demonstrates that the agent does not call TabPFN for a pure knowledge lookup.
+Scenario 5 shows the agent fetching new climate data while keeping the session soil values.

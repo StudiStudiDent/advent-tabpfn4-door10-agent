@@ -23,7 +23,47 @@ from src import session
 from src import weather_tool, tabpfn_tool, knowledge_tool, extract_tool
 
 ROUTER_MODEL = "claude-sonnet-4-6"
+CLASSIFIER_MODEL = "claude-haiku-4-5"
 SYSTEM_PROMPT_PATH = Path(__file__).parent / "system_prompt.txt"
+
+DIM = "\033[2m"
+RESET = "\033[0m"
+
+_CLASSIFY_SYSTEM = """\
+You are classifying a farming question. Reply with JSON only — no other text.
+
+Classify as exactly one of:
+- "prediction": user wants a crop recommendation from their soil/location conditions → TabPFN will be called
+- "lookup": user wants to know what conditions a specific crop needs → no TabPFN
+- "comparison": user wants to compare their current conditions against a specific crop → no TabPFN
+- "general": general/conversational question that needs neither TabPFN nor a lookup
+
+{"type": "...", "reason": "one short sentence"}\
+"""
+
+
+def classify_query(user_message: str, session_soil: dict, session_climate: dict) -> dict:
+    """Classify a query as prediction / lookup / comparison / general before tool dispatch."""
+    client = _client()
+    ctx = ""
+    if session_soil:
+        ctx += f"Session soil: {session_soil}\n"
+    if session_climate:
+        ctx += f"Session climate: {session_climate}\n"
+    content = f"{ctx}Question: {user_message}"
+    response = client.chat.completions.create(
+        model=CLASSIFIER_MODEL,
+        max_tokens=80,
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system", "content": _CLASSIFY_SYSTEM},
+            {"role": "user", "content": content},
+        ],
+    )
+    try:
+        return json.loads(response.choices[0].message.content)
+    except Exception:
+        return {"type": "general", "reason": "classification failed"}
 
 
 def _client() -> openai.OpenAI:
@@ -190,6 +230,19 @@ def chat(user_message: str, messages: list, trace: bool = False) -> tuple[str, l
     system_prompt = SYSTEM_PROMPT_PATH.read_text()
 
     messages = messages + [{"role": "user", "content": user_message}]
+
+    # Classify query before tool dispatch
+    classification = classify_query(
+        user_message,
+        session_soil=session.SESSION.get("soil", {}),
+        session_climate=session.SESSION.get("climate", {}),
+    )
+    if trace:
+        print(f"  {DIM}[ROUTE: {classification['type'].upper()}] {classification['reason']}{RESET}")
+    system_prompt = (
+        system_prompt
+        + f"\n\n[QUERY CLASSIFICATION: {classification['type'].upper()} — {classification['reason']}]"
+    )
 
     while True:
         api_messages = [{"role": "system", "content": system_prompt}] + messages
