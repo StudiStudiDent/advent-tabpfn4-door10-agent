@@ -21,9 +21,9 @@ User input (natural language)
   Router (Claude claude-sonnet-4-6)
    reads system_prompt.txt routing rules
         │
-   ┌────┼────┬────┬────┐
-   ▼    ▼    ▼    ▼    ▼
-   E    D    A    B    C
+   ┌────┼────┬────┬────┬────┐
+   ▼    ▼    ▼    ▼    ▼    ▼
+   E    D    A    B    C    F
 ```
 
 | Tool | File | What it does |
@@ -116,7 +116,35 @@ Example routing trace:
 | prediction | yes | E → D → A |
 | lookup | no | B |
 | comparison | no | B → C |
-| general | no | — |
+| general / meta | no | F (feature importance) |
+
+## TabPFN MCP server
+
+Tool A (`predict_best_crop`) supports two prediction backends, switchable via env var:
+
+**Default — `tabpfn-client` SDK**
+```bash
+# No extra config — TABPFN_TOKEN is enough
+python demo.py
+```
+
+**MCP backend (`USE_TABPFN_MCP=1`)**
+```bash
+export USE_TABPFN_MCP=1
+export PRIORLABS_API_KEY=...   # from platform.priorlabs.ai
+python demo.py
+```
+
+The MCP backend calls the [TabPFN MCP server](https://docs.priorlabs.ai/agentic/mcp) at
+`https://api.priorlabs.ai/mcp/server` using the official `mcp` Python client
+(`streamable_http_client` + `ClientSession`). The startup flow:
+
+1. Upload `crop_yield_train.csv` via `upload_dataset` → PUT to presigned URL → store `train_dataset_id`
+2. Upload 20% test split → `fit_and_predict_from_dataset` → compute held-out accuracy
+3. Run permutation importance (8 × `fit_and_predict` with same `train_dataset_id` → TabPFN KV-cache reuse)
+
+Per-prediction: upload 1-row CSV → `fit_and_predict_from_dataset` (KV-cache hit, fast after startup).
+Confidence cross-check via SAP-RPT-1.6 Decisions is applied on top of either backend.
 
 ## Climate data
 
