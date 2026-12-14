@@ -40,7 +40,7 @@ Tool A combines two pretrained in-context learners — no gradient descent in ei
 
 1. **TabPFN-4** (`src/tabpfn_tool.py`) — tabular classification, fit once at startup, `predict_proba()` per request. Returns top-3 crops with class probabilities.
 
-2. **SAP-RPT-1.6 Decisions** (`src/rpt_tool.py`) — structured decision endpoint (`POST /api/systemone`) at [rpt.cloud.sap](https://rpt.cloud.sap/). Given the same 7 soil/climate features as `state`, it asks a `noul` question ("Are these conditions well-suited for `<crop>`?") against 30 few-shot examples drawn from the training set. Returns a calibrated probability of suitability.
+2. **SAP-RPT-1.6 Decisions** (`src/rpt_tool.py`) — structured decision endpoint (`POST /api/systemone`) at [rpt.cloud.sap](https://rpt.cloud.sap/). Given the same 7 soil/climate features as `state`, it asks a `noul` question ("Are these conditions well-suited for `<crop>`?") against 30 few-shot examples drawn from the full dataset. Returns a probability of suitability.
 
 The two probabilities are combined into a single confidence label:
 
@@ -49,9 +49,11 @@ The two probabilities are combined into a single confidence label:
 | ≥ 60% | ≥ 60% · diff < 25 pp | `HIGH — both models agree` |
 | any | any · diff < 25 pp | `MODERATE` |
 | any | any · diff ≥ 25 pp | `UNCERTAIN — models disagree` |
-| — | unavailable | `HIGH / MODERATE / LOW` from TabPFN only |
+| ≥ 70% | unavailable | `HIGH` (TabPFN only) |
+| ≥ 45% | unavailable | `MODERATE` (TabPFN only) |
+| < 45% | unavailable | `LOW` (TabPFN only) |
 
-Example trace output:
+Example trace output (requires `SAP_RPT_TOKEN`):
 ```
   [RESULT] TabPFN-4 + SAP-RPT-1.6
     rice          TabPFN 82%  RPT 87%  ★ confidence: HIGH  (TabPFN 82% · RPT 87% — both agree)
@@ -145,7 +147,7 @@ Models used: `claude-sonnet-4-6` (router), `claude-haiku-4-5` (query classifier)
 
 | Scenario | Route | Input | Tools |
 |----------|-------|-------|-------|
-| 1 | PREDICTION | "In Nairobi, Kenya. High nitrogen, low phosphorus, pH 6.5." | E → D → A |
+| 1 | PREDICTION | "In Nairobi, Kenya. High nitrogen, low phosphorus, pH 6.5." | {E,D} → A |
 | 2 | COMPARISON | "What conditions does coffee need? Would it work?" | B → C |
 | 3 | COMPARISON | "What about rice instead?" | B → C (session state) |
 | 4 | LOOKUP | "What nitrogen level does maize typically need?" | B only |

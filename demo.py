@@ -1,7 +1,7 @@
 """
 Demo script for the Crop Recommendation Agent.
 
-Runs 3 scripted scenarios showing full routing trace, then optionally
+Runs 5 scripted scenarios showing full routing trace, then optionally
 enters free interactive mode.
 
 Usage:
